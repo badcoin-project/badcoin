@@ -13,6 +13,10 @@ $(package)_build_opts_darwin+=AR="$($(package)_libtool)"
 $(package)_build_opts_darwin+=ARFLAGS="-o"
 endef
 
+define $(package)_preprocess_cmds
+  sed -i.bak 's/^#if defined(MACOS) || defined(TARGET_OS_MAC)/#if (defined(MACOS) || defined(TARGET_OS_MAC)) \&\& !defined(__APPLE__)/' zutil.h
+endef
+
 define $(package)_config_cmds
   ./configure --static --prefix=$(host_prefix)
 endef
