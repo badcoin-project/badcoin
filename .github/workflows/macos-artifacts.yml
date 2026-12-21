@@ -58,12 +58,6 @@ jobs:
 
       - name: Configure
         run: |
-          # The unit-test target hardcodes x86 SSE2 flags; use its generic scrypt path on arm64.
-          sed -i '' 's/ -DUSE_SSE2 -msse2//g' src/Makefile.test.include
-          if grep -En -- '-DUSE_SSE2|-msse2' src/Makefile.test.include; then
-            echo "x86 SSE2 test flags remain on the arm64 build"
-            exit 1
-          fi
           ./autogen.sh
           HOST="$(./depends/config.guess)"
           if ! CXXFLAGS="-D_LIBCPP_ENABLE_CXX17_REMOVED_UNARY_BINARY_FUNCTION" \
@@ -78,6 +72,11 @@ jobs:
             grep -n -B 40 -A 100 -- '-lqminimal' config.log || tail -n 500 config.log
             exit 1
           fi
+
+      - name: Verify ARM64 test flags and source provenance
+        run: |
+          grep -Ex 'TEST_SSE2_FLAGS = *' src/Makefile
+          git diff --exit-code HEAD --
 
       - name: Verify secp256k1 test toolchain
         run: |
@@ -121,6 +120,13 @@ jobs:
       - name: Run focused functional tests
         run: |
           test/functional/test_runner.py feature_datacarrier.py p2p_message_size.py
+
+      - name: Verify clean source and build provenance
+        run: |
+          git diff --exit-code HEAD --
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          grep -E '^#define BUILD_(DESC|SUFFIX) ' src/obj/build.h
+          test -z "$(grep -- '-dirty' src/obj/build.h)"
 
       - name: Stage macOS core artifact
         run: |
