@@ -1,3 +1,7 @@
+The current release-build reference is the platform workflow at the intended
+source revision; the historical cross-compilation examples below do not imply
+release qualification. See [INSTALL.md](../INSTALL.md).
+
 ### Usage
 
 To build dependencies for the current arch+OS:
@@ -35,9 +39,9 @@ For macOS cross compilation:
 
     sudo apt-get install curl librsvg2-bin libtiff-tools bsdmainutils cmake imagemagick libcap-dev libz-dev libbz2-dev python-setuptools
 
-For Win32/Win64 cross compilation:
+For the maintained Windows x64 cross-compilation path:
 
-- see [build-windows.md](../doc/build-windows.md#cross-compilation-for-ubuntu-and-windows-subsystem-for-linux)
+- see [build-windows.md](../doc/build-windows.md#cross-compilation-on-ubuntu-2204-or-wsl)
 
 For linux (including i386, ARM) cross compilation:
 
@@ -72,4 +76,3 @@ Additional targets:
 
 - [description.md](description.md): General description of the depends system
 - [packages.md](packages.md): Steps for adding packages
-

@@ -1,3 +1,8 @@
+> **Historical upstream reference:** These notes describe the legacy Gitian
+> Intel OS X cross-build and DMG/signing procedure. They are not an available
+> Badcoin signing/notarization process or a qualified current release path.
+> See [native macOS arm64 build notes](build-osx.md) and [release process](release-process.md).
+
 Deterministic OS X Dmg Notes.
 
 Working OS X DMGs are created in Linux by combining a recent clang,

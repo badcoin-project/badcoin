@@ -11,7 +11,7 @@ Security fixes are provided for:
 - The default branch of https://github.com/badcoin-project/badcoin
 - Any actively maintained release branches listed in the repository tags or README
 
-Older or unmaintained versions may not receive fixes. Running the latest release or the current development branch is strongly recommended.
+Older or unmaintained versions may not receive fixes. Check [GitHub Releases](https://github.com/badcoin-project/badcoin/releases) and each release's notes for available versions. Prefer a maintained, published stable release when available; release candidates and development builds are for testing and are not automatically qualified for production use.
 
 How to report a vulnerability
 -----------------------------

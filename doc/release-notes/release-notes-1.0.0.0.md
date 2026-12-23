@@ -1,10 +1,10 @@
 # Badcoin Core v1.0.0.0 Release Notes
 
-Badcoin Core v1.0.0.0 is the first modernized Core release maintained by the badcoin-project community.
+The v1.0.0.0 release line is the first modernized Core series maintained by the badcoin-project community. These notes describe the release line, not a declaration that a stable build or any particular candidate has been published.
 
-This release continues the existing Badcoin blockchain. It is not a new chain launch and does not replace the existing chain history or balances.
+This release line continues the existing Badcoin blockchain. It is not a new chain launch and does not replace the existing chain history or balances.
 
-Official releases are published at:
+For individual candidate notes, published assets and stable release status, see:
 
 https://github.com/badcoin-project/badcoin/releases
 
@@ -14,29 +14,30 @@ https://github.com/badcoin-project/badcoin/issues
 
 ## How to Upgrade
 
-Before replacing an older Badcoin wallet:
+Follow the [download verification and wallet upgrade guide](../README.md#downloads-and-wallet-upgrades).
+Preserve a verified offline pre-upgrade backup of every wallet and configuration,
+stop the old software cleanly, and verify the exact downloaded files. Use an
+isolated fresh test wallet for release-candidate testing.
 
-1. Back up the wallet data.
-2. Completely shut down the existing wallet.
-3. Store the backup in a separate, secure location.
-4. Verify the new download and its published checksum.
-5. Install or extract the new Badcoin Core release.
+## Compatibility and availability
 
-The first startup may take longer while the node checks or updates existing data.
+The v1.0.0.0 line is intended to continue the existing Badcoin blockchain and
+wallet data. Wallets use Berkeley DB 4.8 in the maintained wallet-enabled build
+path. Compatibility with every older wallet and downgrading after a newer
+version has modified wallet data have not been established.
 
-Development builds and workflow artifacts should not be treated as final wallet releases.
-
-## Compatibility
-
-Badcoin Core v1.0.0.0 is intended to continue using the existing Badcoin blockchain and wallet data.
-
-Back up wallet data before upgrading. Downgrading after using a newer release has not been qualified and should not be attempted without a verified backup.
+The workflows target Linux x64 core, Windows x64 core and Qt, and macOS arm64
+core and Qt. Windows uses build and smoke checks; Linux and macOS also implement
+unit and focused functional test checks. Actual qualified platforms and
+available packages are determined per release. Previously successful CI on
+another commit does not establish qualification of a new candidate. Signing
+and stable publication must not be assumed from successful CI.
 
 ## Notable Changes
 
 ### Core modernization
 
-This release follows months of modernization of the inherited Badcoin Core codebase.
+This release line follows months of modernization of the inherited Badcoin Core codebase.
 
 - Replaced inherited OpenSSL `BIGNUM` / `CBigNum` arithmetic paths with explicit fixed-width internal arithmetic where appropriate.
 - Reworked related hashing, proof-of-work, and block-work code to avoid legacy big-number interfaces.
@@ -50,7 +51,7 @@ These changes were foundational work, completed before release qualification, te
 
 - Established Badcoin Core `v1.0.0.0` as the first modernized community-maintained release line.
 - Added maintained Linux x64, Windows x64, and macOS arm64 build workflows.
-- Added Linux x64 core, Windows x64 core/Qt, and macOS arm64 core/Qt artifact generation.
+- Implemented artifact build targets for Linux x64 core, Windows x64 core/Qt, and macOS arm64 core/Qt.
 - Added per-platform checksum generation and smoke-test validation for maintained v1 artifacts.
 - Updated project, build, and release documentation.
 - Corrected inherited Bitcoin branding in public-facing Windows metadata.
@@ -61,7 +62,7 @@ These changes were foundational work, completed before release qualification, te
 - Adapted tests for Badcoin-specific address formats, key formats, rewards, mining behavior, and activation parameters.
 - Added deterministic multi-algorithm regtest block generation.
 - Added focused functional tests for data-carrier policy and P2P message-size limits.
-- Enabled Linux CI to run the unit tests and focused functional tests before producing artifacts.
+- Added unit and focused functional checks to the native Linux and macOS artifact workflows; Windows uses cross-build and smoke checks.
 
 ### P2P message-size limit
 
@@ -97,8 +98,16 @@ Operational notes:
 
 The larger policy limit supports general on-chain metadata payloads without adding application-specific consensus rules to Badcoin Core.
 
+### Candidate-specific changes
+
+The [published RC3 notes](https://github.com/badcoin-project/badcoin/releases/tag/v1.0.0.0-rc3)
+record an arm64 subsidy-calculation portability fix and describe the packages
+made available for that candidate. Consult each candidate's published notes
+for its exact changes. RC4 and stable release availability are determined by
+the publication of their own release entries, not this source document.
+
 ## Credits
 
-Badcoin Core v1.0.0.0 builds on the original 2018 Badcoin implementation and inherited open-source work from its upstream projects.
+Badcoin Core v1.0.0.0 builds on the original 2018 Badcoin implementation developed by ScriptProdigy and inherited open-source work from its upstream projects.
 
 Thanks to everyone who tested builds, reported defects, operated network infrastructure, mined blocks, and helped preserve and revive the existing Badcoin network.

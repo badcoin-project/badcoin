@@ -1,14 +1,13 @@
 Windows x64 Build Notes
 =======================
 
-Badcoin Core v1 is validated for Windows x64 by
+The maintained Windows x64 build targets are defined by
 `.github/workflows/windows-artifacts.yml`. The maintained workflow cross-builds
 both core and Qt variants on Ubuntu 22.04 with the x86_64 mingw-w64 POSIX
-toolchain, generates SHA-256 checksums, and smoke-tests the core artifact on a
-Windows runner.
+toolchain, generates SHA-256 checksums, and smoke-tests both variants on Windows runners.
 
 The workflow is the release-validation reference. Other Windows build methods
-may work for development, but they are not qualified v1 release paths unless
+may work for development, but they are not release-qualified paths unless
 separately validated.
 
 Cross-compilation on Ubuntu 22.04 or WSL
@@ -29,6 +28,8 @@ Select the POSIX mingw-w64 compilers:
 When using WSL, keep the source tree in the Linux filesystem rather than under
 `/mnt/<drive>/`, because inherited dependency configure scripts can fail on
 mounted Windows paths.
+
+Use a clean checkout per variant so that a prior configure or build cannot contaminate the next one. These examples build locally; they do not publish or install a release.
 
 Core build
 ----------
@@ -63,9 +64,8 @@ Qt build
 Expected Windows x64 binaries are `badcoind.exe`, `badcoin-cli.exe`,
 `badcoin-tx.exe`, and, for the Qt variant, `badcoin-qt.exe`.
 
-The maintained smoke job verifies checksums, Badcoin version/metadata identity,
-binary presence, and daemon/RPC startup on Windows.
+The core smoke job verifies checksums, version/metadata identity and daemon/RPC startup; the Qt smoke job checks its inventory, checksums and bounded GUI startup/help behavior. Cross-builds disable the native test suite; smoke tests do not establish full wallet/GUI compatibility. Use the workflow at the exact release candidate revision and check published assets separately.
 
 The inherited 32-bit, Cygwin, MSYS2, and native Visual Studio instructions are
-not v1 release-qualified and are intentionally not presented as supported build
+not release-qualified and are intentionally not presented as supported build
 paths here.
