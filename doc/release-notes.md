@@ -2,12 +2,13 @@
 
 For published release-specific notes, availability, and checksums, see
 [GitHub Releases](https://github.com/badcoin-project/badcoin/releases).
-Release candidates are marked as prereleases; do not infer stable availability
-from the existence of a versioned source note.
+Versioned notes describe the complete software release. Candidate-specific
+changes and package inventories are recorded in the corresponding GitHub
+release entries.
 
 ## Modernized release line
 
-- [Badcoin Core v1.0.0.0 release-line notes](release-notes/release-notes-1.0.0.0.md)
+- [Badcoin Core v1.0.0.0 release notes](release-notes/release-notes-1.0.0.0.md)
 
 ## Historical notes
 

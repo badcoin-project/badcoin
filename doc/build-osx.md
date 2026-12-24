@@ -2,7 +2,7 @@ macOS arm64 Build Instructions and Notes
 ========================================
 
 The native Apple Silicon build target is defined by
-`.github/workflows/macos-artifacts.yml`. The workflow is intended to build core
+`.github/workflows/macos-artifacts.yml`. The workflow defines builds for core
 and Qt variants, run unit and focused functional tests, generate SHA-256
 checksums, and smoke-test the artifacts. Refer to the exact source revision's
 workflow for current runner and compatibility steps. A CI target is not a

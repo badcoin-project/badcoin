@@ -16,6 +16,6 @@ They are not release authority, and their signing paths must not be interpreted
 as an implemented Badcoin signing or publication process.
 
 Maintainers should follow [the Badcoin Core release process](release-process.md).
-The implemented RC preparation/publication workflows require separately validated
-end-to-end use and approval. Stable promotion remains a separate release gate.
+Release preparation, publication and stable promotion require separate
+validation and approval.
 Do not treat legacy Gitian signing as available for current releases.

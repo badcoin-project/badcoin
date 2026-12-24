@@ -9,13 +9,13 @@ transactions and provides command-line tools and an optional graphical wallet.
 - Downloads: [GitHub Releases](https://github.com/badcoin-project/badcoin/releases)
 - Documentation: [doc/README.md](doc/README.md)
 
-## Downloads and release status
+## Downloads
 
-Use the GitHub Releases page to find published versions, read their release notes,
-and select the assets for your operating system and architecture. Tags ending in
-`-rcN` identify release candidates for testing, not stable releases. A version
-printed by an executable does not by itself identify the release candidate or
-establish that it is a published stable build.
+Download Badcoin Core from GitHub Releases. Choose a stable release for ordinary
+use or a release candidate (a tag ending in `-rcN`) for testing. Read the
+release notes and select the package for your operating system and architecture.
+The release tag, source commit and published checksums identify the package;
+the version printed by an executable identifies the software version.
 
 The release-validation workflows target Linux x64 (core), Windows x64 (core
 and Qt), and Apple Silicon macOS arm64 (core and Qt). A platform listed in the

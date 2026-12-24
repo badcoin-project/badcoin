@@ -58,19 +58,13 @@ Maintain versioned notes under
 notes for the exact published candidate, including its available assets,
 known limitations, signing status and upgrade guidance.
 
-## Implemented RC preparation and publication workflows
+## Release preparation and publication
 
-The preparation and publication workflow definitions are implemented on
-`development`. They are separate manually dispatched workflows, not steps that
-automatically run when an artifact workflow finishes or a pull request merges.
-Their end-to-end use for RC publication requires separate validation and
-maintainer approval.
-
-GitHub requires a manual-dispatch workflow to exist on the default branch.
-If either definition is absent there, first resolve safe workflow availability
-through a separately reviewed change; do not promote unqualified source
-merely to enable dispatch. Verify that both workflows are available and
-that the publication environment is protected before attempting the process.
+Preparation and publication are separate operations. Use the reviewed workflow
+definitions at the selected ref and verify their availability, inputs,
+permissions and approval controls before dispatch. GitHub requires a
+manual-dispatch workflow to exist on the default branch. A build or pull
+request merge does not authorize publication.
 
 ### 1. Nonpublishing preparation
 
@@ -87,21 +81,16 @@ runs, tag/branch/release collisions, missing artifacts, invalid checksums and
 missing or incorrect provenance. The recorded JSON provenance is workflow
 metadata, not a cryptographic attestation.
 
-Preparation verifies executable inventories and checksums, including macOS
-outer tarball and inner executable checksums, and produces
-`badcoin-release-ready-staging` containing the platform package directories,
-`release-manifest.json` and `VALIDATION-REPORT.txt`. It does not create a
-tag, release or public assets. An approved maintainer may run it as a
-nonpublishing staging check once all prerequisites are met.
+Preparation validates executable inventories, archive and executable checksums
+as applicable, and produces `badcoin-release-ready-staging` with packages,
+`release-manifest.json` and `VALIDATION-REPORT.txt`. It does not create a tag,
+release or public assets.
 
 Independently review the candidate SHA, tag, source run IDs, complete file
 inventory, every file checksum, manifest SHA-256, validation report and
-unsigned status. Verify that the intended public asset names will be unique
-across platform directories and that the download format/checksum files are
-usable for each platform. GitHub release assets are not a nested directory
-tree; do not assume that copying staging directories or globbing their files
-will preserve unique names or reproduce older ZIP packaging. Resolve any
-collision or package-format mismatch before publication. A successful
+signing status. Verify that every public asset has a unique filename and
+that the package inventory and checksum files match the advertised download
+format. Reject staging with collisions, missing files or mismatched checksums. A successful
 preparation run is review evidence, not permission to publish.
 
 ### 2. Separately approved RC publication
@@ -120,35 +109,36 @@ the approval mechanism; a workflow input or a successful build does not
 substitute for it. The workflow does not itself inspect administrative
 environment configuration.
 
-The implementation accepts only RC-form tags and creates a GitHub
-**prerelease** with the staged files. It does not implement stable
-publication. Signing and notarization infrastructure are not configured by
-these workflows; the staging manifest labels the packages unsigned. A
-separate explicit signing/publication decision is required.
+Use the RC publication path for RC-form tags and publish them as GitHub
+prereleases. Verify the signing status recorded in the reviewed manifest;
+never infer signing or notarization from a successful build or upload.
+Unsigned publication requires explicit approval. Use a separately reviewed
+stable-promotion procedure for stable tags.
 
 Once separately approved publication has completed, verify the exact
 tag-target commit, prerelease status, asset list, manifest and all checksums
-against reviewed staging. The validation report is a staging report, not evidence of
-completed publication. Treat an incomplete or failed publication as an
+against reviewed staging. The validation report records staging evidence; publish release-specific
+notes and verify the actual publication separately. Treat an incomplete or failed publication as an
 incident requiring review, not as permission to overwrite assets or retry
 blindly. Do not advertise a release until this readback passes.
 
 ## Stable release
 
 Stable release promotion is a separate maintainer decision after candidate
-qualification and community/GUI/wallet acceptance. The present RC-only
-publication workflow and manifest verifier do not accept a plain
-`vX.Y.Z.W` stable tag. A stable-publication and exact accepted-candidate
-promotion procedure must be implemented and validated before relying on
-automation for a final release.
+qualification and community/GUI/wallet acceptance. Use only a reviewed and
+validated promotion procedure that supports the stable `vX.Y.Z.W` tag.
+Do not submit a stable tag to an RC-only workflow or manifest validator.
 
 Preserve the accepted source commit and package identity; do not silently
 rebuild from newer development source or repackage into different contents
 under the same acceptance. Any necessary source/package change requires a
 new candidate and qualification. Review the stable tag, release metadata,
 asset inventory and integration into `main` separately; merging a branch or
-publishing an RC does not automatically perform stable promotion. No manual
-repackaging is intended as the normal release path.
+publishing an RC does not automatically perform stable promotion. The stable
+release may have distinct titles, notes and other publication metadata without
+altering accepted source or package bytes. Verify byte-for-byte equality of
+the accepted packages and their checksums; preserve the original RC tag and
+assets. Do not manually repackage accepted binaries.
 
 ## Announcement and post-release
 
