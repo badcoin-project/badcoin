@@ -1,7 +1,7 @@
 Badcoin Core security policy
 ============================
 
-Badcoin is experimental software. It secures real value only when people choose to trust it, so responsible disclosure of security issues is strongly encouraged and greatly appreciated.
+Badcoin Core validates blockchain transactions and manages wallet keys. Responsible disclosure of security issues is strongly encouraged.
 
 Supported versions
 ------------------
@@ -11,7 +11,7 @@ Security fixes are provided for:
 - The default branch of https://github.com/badcoin-project/badcoin
 - Any actively maintained release branches listed in the repository tags or README
 
-Older or unmaintained versions may not receive fixes. Running the latest release or the current development branch is strongly recommended.
+Older or unmaintained versions may not receive fixes. Check [GitHub Releases](https://github.com/badcoin-project/badcoin/releases) and each release's notes for available versions. Prefer maintained stable releases for ordinary use; release candidates and development builds are for testing.
 
 How to report a vulnerability
 -----------------------------

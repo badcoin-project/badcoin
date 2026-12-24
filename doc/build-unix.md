@@ -1,6 +1,54 @@
-UNIX BUILD NOTES
-====================
-Some notes on how to build Badcoin Core in Unix.
+# Linux x64 / Unix build notes
+
+## Maintained Linux x64 core build
+
+The release-validation reference is `.github/workflows/linux-artifacts.yml`
+at the exact source revision. It uses Ubuntu 22.04, x86_64 and the repository's
+pinned depends recipes, with the GUI disabled and wallet enabled. Linux Qt,
+ARM, and BSD build examples elsewhere in this guide are not qualified release
+targets merely because a build might succeed.
+
+On the workflow's Linux build environment, install host build tools:
+
+```bash
+sudo apt-get update
+sudo apt-get install build-essential libtool autotools-dev automake pkg-config bsdmainutils curl ca-certificates git python3 cmake
+```
+
+From a clean checkout of the intended source revision:
+
+```bash
+HOST=x86_64-pc-linux-gnu
+make -C depends HOST="$HOST" -j2 NO_QT=1
+./autogen.sh
+CONFIG_SITE="$PWD/depends/$HOST/share/config.site" ./configure \
+  --prefix=/ \
+  --disable-ccache \
+  --disable-maintainer-mode \
+  --disable-dependency-tracking \
+  --disable-bench \
+  --without-gui
+make -j2
+make check
+test/functional/test_runner.py feature_datacarrier.py p2p_message_size.py
+```
+
+Stop if a stage fails; do not use incomplete build outputs. The above is a
+local development build sequence and intentionally does not run `make install`.
+The release workflow additionally checksums and smoke-tests the produced
+`badcoind`, `badcoin-cli`, and `badcoin-tx` binaries. See
+[release process](release-process.md) and
+[GitHub Releases](https://github.com/badcoin-project/badcoin/releases) for
+qualification and actual download availability.
+
+## Historical and local development references
+
+The remainder of this guide preserves inherited system-library and alternative
+OS/architecture build notes. Package names, compilers and Qt versions may be
+obsolete; these examples are not a current dependency-installation recipe or
+release qualification. Use the pinned depends recipes for maintained
+release targets. In particular, do not install old third-party repositories
+or substitute newer Berkeley DB variants to open an existing wallet.
 
 (for OpenBSD specific instructions, see [build-openbsd.md](build-openbsd.md))
 
@@ -81,18 +129,13 @@ install necessary parts of boost:
 
 BerkeleyDB is required for the wallet.
 
-**For Ubuntu only:** db4.8 packages are available [here](https://launchpad.net/~bitcoin/+archive/bitcoin).
-You can add the repository and install using the following commands:
-
-    sudo apt-get install software-properties-common
-    sudo add-apt-repository ppa:bitcoin/bitcoin
-    sudo apt-get update
-    sudo apt-get install libdb4.8-dev libdb4.8++-dev
+For wallet-enabled builds, use the repository's pinned Berkeley DB 4.8
+recipe. Historical upstream PPA instructions are not a maintained Badcoin
+installation path.
 
 Ubuntu and Debian have their own libdb-dev and libdb++-dev packages, but these will install
 BerkeleyDB 5.1 or later, which break binary wallet compatibility with the distributed executables which
-are based on BerkeleyDB 4.8. If you do not care about wallet compatibility,
-pass `--with-incompatible-bdb` to configure.
+are based on BerkeleyDB 4.8. The `--with-incompatible-bdb` flag is for independent experimental builds only; do not use it with an existing wallet or treat those builds as release-compatible.
 
 See the section "Disable-wallet mode" to build Badcoin Core without wallet.
 
@@ -147,8 +190,7 @@ libqrencode (optional) can be installed with:
 
 Notes
 -----
-The release is built with GCC and then "strip badcoind" to strip the debug
-symbols, which reduces the executable size by about 90%.
+Stripping debug symbols can reduce executable size, but release packaging is controlled by the maintained workflow.
 
 
 miniupnpc
@@ -166,7 +208,7 @@ turned off by default.  See the configure options for upnp behavior desired:
 Berkeley DB
 -----------
 It is recommended to use Berkeley DB 4.8. If you have to build it yourself,
-you can use [the installation script included in contrib/](/contrib/install_db4.sh)
+you can use [the installation script included in contrib/](../contrib/install_db4.sh)
 like so
 
 ```shell
@@ -188,8 +230,7 @@ If you need to build Boost yourself:
 
 Security
 --------
-To help make your badcoin installation more secure by making certain attacks impossible to
-exploit even if a vulnerability is found, binaries are hardened by default.
+Build hardening reduces exposure to some classes of vulnerabilities; it does not make exploitation impossible.
 This can be disabled with:
 
 Hardening Flags:

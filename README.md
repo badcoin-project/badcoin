@@ -1,54 +1,73 @@
 # Badcoin Core
 
-Project repository: https://github.com/badcoin-project/badcoin
+Badcoin Core is the reference implementation of the Badcoin multi-algorithm
+blockchain. It connects to the peer-to-peer network to validate blocks and
+transactions and provides command-line tools and an optional graphical wallet.
 
-Badcoin Core is the reference implementation of the Badcoin multi-algorithm blockchain. It is maintained by the badcoin-project community and connects to the Badcoin peer-to-peer network to validate blocks and transactions. It also provides command-line tools and an optional graphical wallet.
+- Project website: [badcoin.dev](https://badcoin.dev)
+- Source code: [badcoin-project/badcoin](https://github.com/badcoin-project/badcoin)
+- Downloads: [GitHub Releases](https://github.com/badcoin-project/badcoin/releases)
+- Documentation: [doc/README.md](doc/README.md)
+
+## Downloads
+
+Download Badcoin Core from GitHub Releases. Choose a stable release for ordinary
+use or a release candidate (a tag ending in `-rcN`) for testing. Read the
+release notes and select the package for your operating system and architecture.
+The release tag, source commit and published checksums identify the package;
+the version printed by an executable identifies the software version.
+
+The release-validation workflows target Linux x64 (core), Windows x64 (core
+and Qt), and Apple Silicon macOS arm64 (core and Qt). A platform listed in the
+build workflows is not necessarily available in every published release.
+Check the actual release assets; do not assume that Linux Qt, Intel macOS,
+32-bit Windows, or other architectures have qualified release packages.
+
+The core variant provides `badcoind` (headless node), `badcoin-cli` (RPC client),
+and `badcoin-tx` (transaction utility). The Qt variant also includes
+`badcoin-qt` (graphical node and wallet). Windows executables use the `.exe`
+extension.
+
+Development builds and GitHub Actions artifacts are not public releases.
+Verify the published checksums before running any downloaded executable.
+See the [download verification and wallet upgrade guide](doc/README.md#downloads-and-wallet-upgrades)
+and [versioned release notes](doc/release-notes.md).
 
 ## Background
 
 Badcoin has existed in two prior forms:
 
 - **Badcoin (2017)** – A BitShares-issued token, not a standalone blockchain.
-- **Badcoin (2018)** – A multi-algorithm Proof-of-Work blockchain launched as part of a promotional project by the Bad Crypto Podcast. Although development and chain activity later declined, the community preserved the source code and existing blockchain.
+- **Badcoin (2018)** – A multi-algorithm Proof-of-Work blockchain launched as part
+  of a promotional project by the Bad Crypto Podcast. Although development
+  and chain activity later declined, the community preserved the source code
+  and existing blockchain.
 
 ## Original Developer Acknowledgment
 
-The 2018 Badcoin blockchain implementation was originally developed by an independent contributor known as ScriptProdigy. Although the original maintainer is no longer active in the ecosystem, their work remains the foundation on which the current modernized implementation is built. This project continues forward as a community-maintained effort.
+The 2018 Badcoin blockchain implementation was originally developed by an
+independent contributor known as ScriptProdigy. Although the original maintainer
+is no longer active in the ecosystem, their work remains the foundation on which
+the current modernized implementation is built. This project continues forward
+as a community-maintained effort.
 
 ## Badcoin Core Modernization
 
-This repository contains the independently maintained modernization of the existing Badcoin blockchain implementation. The project is not affiliated with the original podcast creators or the original developer. Their initial contributions remain part of Badcoin’s history, while current development focuses on maintaining and improving the existing network and software.
+This repository contains the independently maintained modernization of the
+existing Badcoin blockchain implementation. The project is not affiliated with
+the original podcast creators or the original developer. Their initial
+contributions remain part of Badcoin’s history, while current development
+focuses on maintaining and improving the existing network and software.
 
-## Badcoin Core v1.0.0.0
-
-Badcoin Core v1.0.0.0 is the first modernized Core release maintained by badcoin-project.
-
-This release continues the existing Badcoin blockchain. It is not a new chain launch and does not replace the existing chain history or balances.
-
-The release includes:
-
-- Updated Linux and Windows build workflows.
-- A restored and qualified unit-test baseline.
-- Badcoin-specific focused functional tests.
-- Updated networking and standard transaction relay policies.
-- Updated project and release documentation.
-
-Before replacing an older Badcoin wallet download:
-
-1. Back up the wallet data.
-2. Completely shut down the existing wallet.
-3. Store the backup in a separate, secure location.
-4. Verify the new download and its published checksum before running it.
-
-Official downloads will be published through the repository’s GitHub Releases page:
-
-https://github.com/badcoin-project/badcoin/releases
-
-Old wallet and download links should be replaced with the v1.0.0.0 release link after the release is published. Development builds and workflow artifacts should not be treated as final wallet releases.
+The modernized Core release line continues the existing Badcoin blockchain; it
+is not a new chain launch or a replacement for existing chain history or
+balances. The implementation also incorporates inherited open-source work
+from the Bitcoin and Myriadcoin projects. See [COPYING](COPYING) for attribution
+and licensing information.
 
 ## Mining Algorithms
 
-Badcoin uses five independent Proof-of-Work algorithms:
+Badcoin uses five proof-of-work algorithms:
 
 - SHA256d
 - Scrypt
@@ -56,69 +75,56 @@ Badcoin uses five independent Proof-of-Work algorithms:
 - Skein
 - Yescrypt
 
-These are encoded directly into block `nVersion` bits. Relevant logic appears in `src/primitives/pureheader.h` and the associated proof-of-work selection code.
+The algorithm identifier is encoded in the block header's `nVersion` bits;
+see [src/primitives/pureheader.h](src/primitives/pureheader.h).
 
-## License
+## Building and testing
 
-Badcoin Core is released under the MIT License.
+See [INSTALL.md](INSTALL.md) and the platform-specific build guides:
 
-See `COPYING` or https://opensource.org/licenses/MIT.
+- [Linux / Unix](doc/build-unix.md)
+- [Windows x64](doc/build-windows.md)
+- [macOS arm64](doc/build-osx.md)
 
-## Building Badcoin Core
+Use the instructions and dependencies from the source revision you intend to
+build. Wallet-enabled builds require Berkeley DB 4.8 for compatibility with the
+maintained wallet packages; do not substitute an incompatible database library
+when using an existing wallet.
 
-Basic Linux build:
+After a successful native build with tests enabled, run:
 
 ```bash
-./autogen.sh
-./configure
-make -j$(nproc)
+make check
+test/functional/test_runner.py feature_datacarrier.py p2p_message_size.py
 ```
 
-Run on testnet:
+These are the unit suite and the maintained focused functional tests used by
+the Linux and macOS artifact workflows. Windows cross-builds use their own
+artifact smoke tests. Passing these checks is not a guarantee that all inherited
+tests, operating systems, or wallet upgrade paths are qualified.
+
+To run a locally built daemon on testnet instead of mainnet:
 
 ```bash
 ./src/badcoind -testnet
 ```
 
-Run the unit-test suite:
+Testnet is a separate network. Do not use a valuable mainnet wallet for testing;
+use a fresh, separate wallet and data directory.
 
-```bash
-make check
-```
+## Development
 
-Run the focused functional tests:
+Development is coordinated through [GitHub issues](https://github.com/badcoin-project/badcoin/issues)
+and pull requests targeting `development`, the integration branch.
+The `main` branch and published release tags are distinct from development
+builds. Build from the exact published tag when release source is required.
 
-```bash
-test/functional/feature_datacarrier.py
-test/functional/p2p_message_size.py
-```
+Contributions should include appropriate tests and preserve verified
+Badcoin-specific behavior rather than assuming upstream Bitcoin defaults.
+See [CONTRIBUTING.md](CONTRIBUTING.md), the [release process](doc/release-process.md)
+and the [security reporting policy](SECURITY.md). For translations, coordinate
+with maintainers before starting translation work.
 
-Additional platform-specific build instructions are available in the `doc/` directory.
+## License
 
-## Development Process
-
-Development is coordinated through GitHub issues and pull requests:
-
-https://github.com/badcoin-project/badcoin
-
-The `development` branch is the primary integration branch and may not always be stable. Stable releases are prepared through dedicated release branches and identified by release tags.
-
-Contributors should include appropriate tests with new or modified code. Consensus behavior should not be changed solely to satisfy tests inherited from upstream projects.
-
-## Documentation
-
-Repository documentation is available in the `doc/` directory. Some technical documents retain upstream terminology where it accurately describes inherited code or compatible tooling.
-
-Additional Badcoin project documentation is available at:
-
-https://badcoin.dev
-
-## Testing
-
-Badcoin Core includes unit tests and functional tests adapted to its existing formats, multi-algorithm proof-of-work behavior, relay policies, and networking behavior.
-
-Changes should include appropriate test coverage and should preserve Badcoin-specific behavior rather than assuming Bitcoin defaults.
-
-## Translations
-
-Translation files and tooling currently follow the inherited upstream workflow where applicable.
+Badcoin Core is distributed under the [MIT License](COPYING).

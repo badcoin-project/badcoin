@@ -16,5 +16,6 @@ They are not release authority, and their signing paths must not be interpreted
 as an implemented Badcoin signing or publication process.
 
 Maintainers should follow [the Badcoin Core release process](release-process.md).
-Final publication mechanics that are not yet automated remain pending completion
-of the automated release workflow.
+Release preparation, publication and stable promotion require separate
+validation and approval.
+Do not treat legacy Gitian signing as available for current releases.

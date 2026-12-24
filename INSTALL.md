@@ -1,18 +1,23 @@
-Building Badcoin Core
-=====================
+# Building Badcoin Core
 
-Badcoin Core uses the platform build guides under `doc/`.
+The platform build guides under `doc/` describe the maintained
+GitHub Actions build targets:
 
-Validated v1 build paths are:
-
-- Linux x64 core: [doc/build-unix.md](doc/build-unix.md), with the maintained
-  artifact workflow in `.github/workflows/linux-artifacts.yml`.
-- Windows x64 core and Qt: [doc/build-windows.md](doc/build-windows.md), with
+- Linux x64 core: [doc/build-unix.md](doc/build-unix.md),
+  `.github/workflows/linux-artifacts.yml`.
+- Windows x64 core and Qt: [doc/build-windows.md](doc/build-windows.md),
   `.github/workflows/windows-artifacts.yml`.
-- macOS arm64 core and Qt: [doc/build-osx.md](doc/build-osx.md), with
+- macOS arm64 core and Qt: [doc/build-osx.md](doc/build-osx.md),
   `.github/workflows/macos-artifacts.yml`.
 
-The GitHub Actions workflows on `development` and `main` are the maintained
-release-validation paths for these platforms. Legacy build methods may still be
-present in the repository but are not release authority unless explicitly
-recommissioned.
+Use the workflow and dependency recipes at the exact source revision being
+built. These are build targets, not a guarantee that all platform packages
+have passed release qualification or are published. See
+[GitHub Releases](https://github.com/badcoin-project/badcoin/releases)
+for available downloads and the [release process](doc/release-process.md)
+for qualification requirements.
+
+Other platform instructions and legacy build methods are retained as
+development references, not release-authoritative methods unless separately
+validated. Before using an existing wallet, read the
+[wallet upgrade guidance](doc/README.md#downloads-and-wallet-upgrades).
