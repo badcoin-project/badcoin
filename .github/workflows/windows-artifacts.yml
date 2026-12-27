@@ -12,11 +12,51 @@ permissions:
   contents: read
 
 concurrency:
-  group: windows-artifacts-${{ github.ref }}
-  cancel-in-progress: true
+  group: windows-artifacts-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  classify:
+    name: Classify binary CI changes
+    runs-on: ubuntu-22.04
+    outputs:
+      docs_only: ${{ steps.classify.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Decide whether full binary CI is required
+        id: classify
+        env:
+          CLASSIFIER_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          python3 - <<'PYCODE'
+          import os, re, subprocess, sys, tempfile
+          from pathlib import Path
+          skip = False
+          try:
+              base = os.environ.get("CLASSIFIER_BASE", "")
+              if os.environ["GITHUB_EVENT_NAME"] in ("push", "pull_request") and re.fullmatch(r"[0-9a-f]{40}", base):
+                  # Execute the classifier from the trusted pre-change tree.
+                  # First introduction, unavailable base, manual dispatch or failed detection => full.
+                  code = subprocess.check_output(["git", "show", base + ":contrib/release/classify_ci.py"], timeout=120)
+                  with tempfile.TemporaryDirectory() as tmp:
+                      script, output = Path(tmp) / "classifier.py", Path(tmp) / "output"
+                      script.write_bytes(code)
+                      env = dict(os.environ, GITHUB_OUTPUT=str(output))
+                      subprocess.check_call([sys.executable, str(script)], env=env, timeout=180)
+                      skip = output.read_text(encoding="utf-8") == "docs_only=true\n"
+          except (OSError, ValueError, subprocess.SubprocessError) as error:
+              print("Trusted classifier unavailable/failed; requiring full build:", type(error).__name__)
+          print("Documentation-only skip" if skip else "Full binary CI required")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write("docs_only=%s\n" % str(skip).lower())
+          PYCODE
+
   windows-build:
+    needs: classify
+    if: ${{ always() && !cancelled() && !(needs.classify.result == 'success' && needs.classify.outputs.docs_only == 'true') }}
     name: Windows x64 ${{ matrix.variant }}
     runs-on: ubuntu-22.04
 
@@ -131,7 +171,7 @@ jobs:
 
           cd "artifacts/windows-x64-${{ matrix.variant }}"
           sha256sum *.exe > SHA256SUMS.txt
-          printf '{"commit":"%s","platform":"windows-x64-${{ matrix.variant }}","workflow":"windows-artifacts.yml"}\n' "$GITHUB_SHA" > provenance.json
+          printf '{"commit":"%s","platform":"windows-x64-${{ matrix.variant }}","workflow":"windows-artifacts.yml","run_id":"%s","run_attempt":"%s","repository":"%s"}\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_REPOSITORY" > provenance.json
           cat SHA256SUMS.txt
 
       - name: Upload artifact
