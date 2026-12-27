@@ -3,29 +3,37 @@ name: Release publication
 "on":
   workflow_dispatch:
     inputs:
-      staging_run_id:
-        description: Successful Release preparation workflow run ID on this workflow revision
+      draft_release_id:
+        description: Exact Human Owner-reviewed unpublished GitHub Release ID
         required: true
         type: string
       candidate_sha:
         description: Reviewed immutable candidate SHA
         required: true
         type: string
+      rc_tag:
+        description: Original RC tag in the unchanged release manifest
+        required: true
+        type: string
       release_tag:
-        description: Exact staged RC tag
+        description: Reviewed draft tag (RC or exact stable version)
         required: true
         type: string
       manifest_sha256:
-        description: SHA-256 of the reviewed release-manifest.json
-        required: true
-        type: string
-      public_notes:
-        description: Reviewed RC public notes (not the staging validation report)
+        description: Reviewed original release-manifest.json SHA-256
         required: true
         type: string
       notes_sha256:
-        description: SHA-256 of the exact UTF-8 public_notes input
+        description: SHA-256 of exact full reviewed draft body including unsigned footer
         required: true
+        type: string
+      review_sha256:
+        description: SHA-256 of exact draft-review.json (binds all release/asset IDs)
+        required: true
+        type: string
+      rc_release_id:
+        description: Accepted public RC ID (required only for stable; blank for RC)
+        required: false
         type: string
 
 permissions:
@@ -37,53 +45,35 @@ concurrency:
 
 jobs:
   publish:
-    name: Publish reviewed staging package
+    name: Reverify and publish only the reviewed existing draft
     if: ${{ github.repository == 'badcoin-project/badcoin' && (github.ref == 'refs/heads/development' || github.ref == 'refs/heads/main') }}
     runs-on: ubuntu-22.04
     environment: release-publication
     permissions:
       contents: write
-      actions: read
     env:
       CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+      DRAFT_ID: ${{ inputs.draft_release_id }}
+      RC_TAG: ${{ inputs.rc_tag }}
       RELEASE_TAG: ${{ inputs.release_tag }}
-      STAGING_RUN_ID: ${{ inputs.staging_run_id }}
+      RC_RELEASE_ID: ${{ inputs.rc_release_id }}
       MANIFEST_SHA: ${{ inputs.manifest_sha256 }}
       NOTES_SHA: ${{ inputs.notes_sha256 }}
-      PUBLIC_NOTES: ${{ inputs.public_notes }}
+      REVIEW_SHA: ${{ inputs.review_sha256 }}
     steps:
-      - name: Checkout independent manifest validator
+      - name: Checkout trusted publication verifier
         uses: actions/checkout@v5
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
 
-      - name: Check exact staging run and release identity
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: >-
-          python3 contrib/release/release_remote.py staging-run
-          --staging-run "$STAGING_RUN_ID" --candidate "$CANDIDATE_SHA" --tag "$RELEASE_TAG"
-
-      - name: Download reviewed staging package
-        uses: actions/download-artifact@v4
-        with:
-          name: badcoin-release-ready-staging
-          path: staging
-          run-id: ${{ inputs.staging_run_id }}
-          github-token: ${{ github.token }}
-
-      - name: Independently validate staged artifacts and manifest
-        run: >-
-          python3 contrib/release/verify_release_manifest.py
-          --staging-dir staging --expected-tag "$RELEASE_TAG" --expected-manifest-sha "$MANIFEST_SHA"
-          --expected-candidate "$CANDIDATE_SHA"
-
-      - name: Publish exact reviewed package as an unsigned prerelease
+      - name: Reverify approved persistent draft and transition only that release
         env:
           PUBLICATION_ENABLED: ${{ vars.BADCOIN_RELEASE_PUBLICATION_ENABLED }}
           GH_TOKEN: ${{ github.token }}
-        run: >-
-          python3 contrib/release/release_remote.py publish
-          --staging-run "$STAGING_RUN_ID" --candidate "$CANDIDATE_SHA"
-          --tag "$RELEASE_TAG" --manifest-sha "$MANIFEST_SHA" --notes-sha "$NOTES_SHA"
+        run: |
+          args=(--draft-id "$DRAFT_ID" --candidate "$CANDIDATE_SHA" --tag "$RC_TAG" --target-tag "$RELEASE_TAG" --manifest-sha "$MANIFEST_SHA" --notes-sha "$NOTES_SHA" --review-sha "$REVIEW_SHA")
+          if [ -n "$RC_RELEASE_ID" ]; then
+            args+=(--rc-release-id "$RC_RELEASE_ID")
+          fi
+          python3 contrib/release/release_remote.py publish-existing "${args[@]}"

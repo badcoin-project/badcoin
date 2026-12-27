@@ -25,7 +25,7 @@ class ReleaseWorkflowContractTest(unittest.TestCase):
             self.assertIn("GITHUB_RUN_ATTEMPT", text)
 
     def test_release_workflows_manual_only_and_protected(self):
-        for name in ("release-preparation.yml", "release-publication.yml", "release-promotion.yml"):
+        for name in ("release-preparation.yml", "release-draft.yml", "release-publication.yml", "release-promotion.yml"):
             workflow = self.text(name)
             self.assertIn("workflow_dispatch:", workflow)
             self.assertNotIn("pull_request:", workflow)
@@ -33,16 +33,30 @@ class ReleaseWorkflowContractTest(unittest.TestCase):
             self.assertIn("refs/heads/development", workflow)
             self.assertIn("refs/heads/main", workflow)
             if name == "release-preparation.yml":
-                self.assertNotIn("contents: write", workflow)
+                self.assertNotIn("contents: write", workflow.split("  create-draft:")[0])
                 self.assertNotIn("pattern:", workflow)
             else:
-                self.assertIn("environment: release-publication", workflow)
+                self.assertIn("environment: " + ("release-publication" if name == "release-publication.yml" else "release-draft"), workflow)
                 self.assertIn("contents: write", workflow)
                 self.assertIn("group: badcoin-release-write", workflow)
                 self.assertIn("cancel-in-progress: false", workflow)
-                self.assertIn("public_notes:", workflow)
+                if name != "release-publication.yml":
+                    self.assertIn("public_notes:", workflow)
+                else:
+                    self.assertNotIn("public_notes:", workflow)
+                    self.assertIn("review_sha256:", workflow)
                 self.assertIn("notes_sha256:", workflow)
                 self.assertNotIn("VALIDATION-REPORT.txt", workflow)
+
+    def test_source_preparation_uses_exact_id_transport_before_packaging(self):
+        workflow = self.text("release-preparation.yml").split("  stage:\n")[1].split("  create-draft:")[0]
+        self.assertNotIn("actions/download-artifact", workflow)
+        steps = ["Validate exact successful source runs",
+                 "download_source_artifacts.py", "Revalidate run attempts",
+                 "cmp source-runs.json source-runs-after.json", "prepare_release_package.py",
+                 "verify_release_manifest.py", "actions/upload-artifact"]
+        self.assertEqual(sorted(workflow.index(step) for step in steps),
+                         [workflow.index(step) for step in steps])
 
     def test_windows_qt_smoke_test_bounds_and_terminates_gui_help(self):
         windows = self.text("windows-artifacts.yml")

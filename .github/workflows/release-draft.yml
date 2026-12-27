@@ -1,0 +1,97 @@
+name: Release draft creation
+
+"on":
+  workflow_dispatch:
+    inputs:
+      staging_run_id:
+        description: Successful Release preparation workflow run ID on this workflow revision
+        required: true
+        type: string
+      candidate_sha:
+        description: Reviewed immutable candidate SHA
+        required: true
+        type: string
+      release_tag:
+        description: Exact staged RC tag
+        required: true
+        type: string
+      manifest_sha256:
+        description: SHA-256 of the reviewed release-manifest.json
+        required: true
+        type: string
+      public_notes:
+        description: Reviewed RC public notes (not the staging validation report)
+        required: true
+        type: string
+      notes_sha256:
+        description: SHA-256 of the exact UTF-8 public_notes input
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: badcoin-release-write
+  cancel-in-progress: false
+
+jobs:
+  create-draft:
+    name: Create verified persistent unpublished RC draft
+    if: ${{ github.repository == 'badcoin-project/badcoin' && (github.ref == 'refs/heads/development' || github.ref == 'refs/heads/main') }}
+    runs-on: ubuntu-22.04
+    environment: release-draft
+    permissions:
+      contents: write
+      actions: read
+    env:
+      CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+      RELEASE_TAG: ${{ inputs.release_tag }}
+      STAGING_RUN_ID: ${{ inputs.staging_run_id }}
+      MANIFEST_SHA: ${{ inputs.manifest_sha256 }}
+      NOTES_SHA: ${{ inputs.notes_sha256 }}
+      PUBLIC_NOTES: ${{ inputs.public_notes }}
+    steps:
+      - name: Checkout independent manifest validator
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Check exact staging run and release identity
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python3 contrib/release/release_remote.py staging-run
+          --staging-run "$STAGING_RUN_ID" --candidate "$CANDIDATE_SHA" --tag "$RELEASE_TAG"
+
+      - name: Download reviewed staging package
+        uses: actions/download-artifact@v4
+        with:
+          name: badcoin-release-ready-staging
+          path: staging
+          run-id: ${{ inputs.staging_run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Independently validate staged artifacts and manifest
+        run: >-
+          python3 contrib/release/verify_release_manifest.py
+          --staging-dir staging --expected-tag "$RELEASE_TAG" --expected-manifest-sha "$MANIFEST_SHA"
+          --expected-candidate "$CANDIDATE_SHA"
+
+      - name: Create and independently verify unpublished RC draft
+        env:
+          DRAFT_ENABLED: ${{ vars.BADCOIN_RELEASE_DRAFT_ENABLED }}
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python3 contrib/release/release_remote.py draft
+          --staging-run "$STAGING_RUN_ID" --candidate "$CANDIDATE_SHA"
+          --tag "$RELEASE_TAG" --manifest-sha "$MANIFEST_SHA" --notes-sha "$NOTES_SHA"
+
+      - name: Retain verified review record
+        uses: actions/upload-artifact@v7
+        with:
+          name: badcoin-release-draft-review
+          path: draft-review.json
+          if-no-files-found: error
+          retention-days: 30

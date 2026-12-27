@@ -10,12 +10,15 @@ from test_prepare_release_package import CANDIDATE, TAG, RUNS, create_input
 from prepare_release_package import prepare
 from release_contract import EXPECTED, REPO, public_names
 from release_remote import (EXPECTED_JOBS, approved_notes, dispatch_context, promote,
-                            require_publication, source_run, validate_sources, verify_staging_run)
+                            require_publication, require_draft, source_run, validate_sources, verify_staging_run,
+                            publish_existing, review_sha, text_sha)
 
 STABLE = TAG.rsplit("-rc", 1)[0]
 ENV = {"GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_REF": "refs/heads/development",
        "GITHUB_REPOSITORY": REPO, "GITHUB_WORKFLOW_REF": REPO + "/.github/workflows/release-promotion.yml@refs/heads/development",
-       "PUBLICATION_ENABLED": "v2-owner-reviewed"}
+       "DRAFT_ENABLED": "v2-owner-reviewed"}
+PUB_ENV = dict(ENV, GITHUB_WORKFLOW_REF=REPO + "/.github/workflows/release-publication.yml@refs/heads/development",
+               PUBLICATION_ENABLED="v2-owner-reviewed")
 
 
 class FakeGitHub:
@@ -26,14 +29,15 @@ class FakeGitHub:
         self.assets = {"1": {i: (p.name, p.read_bytes()) for i, p in enumerate(sorted(directory.iterdir()), 1)}}
 
     def absent(self, path):
-        if path.rsplit("/", 1)[-1] in self.tags:
+        if "/tags/" in path and path.rsplit("/", 1)[-1] in self.tags:
             raise ValueError("existing ref")
 
     def pages(self, path, key=None):
         if path == "/releases":
             return list(self.releases.values())
         rid = path.split("/")[2]
-        return [{"id": rid_id * 1000 + i, "name": name, "size": len(content), "state": "uploaded"}
+        return [{"id": rid_id * 1000 + i, "name": name, "size": len(content), "state": "uploaded",
+                 "digest": "sha256:" + hashlib.sha256(content).hexdigest()}
                 for i, (name, content) in self.assets[rid].items() for rid_id in [int(rid)]]
 
     def download(self, asset_id, path):
@@ -50,7 +54,7 @@ class FakeGitHub:
             self.tags[data["ref"].rsplit("/", 1)[-1]] = data["sha"]
             return {}
         if path == "/releases":
-            self.releases["2"] = dict(data, id=2)
+            self.releases["2"] = dict(data, id=2, html_url="https://github.com/" + REPO + "/releases/tag/" + data["tag_name"])
             self.assets["2"] = {}
             return copy.deepcopy(self.releases["2"])
         if upload:
@@ -81,10 +85,20 @@ class PromoteTest(unittest.TestCase):
         args = dict(api=self.api, rc_release_id="1", rc_tag=TAG, stable_tag=STABLE,
                     candidate=CANDIDATE, manifest_sha=self.digest, notes="Reviewed", env=ENV)
         args.update(kwargs)
-        promote(**args)
+        return promote(**args)
 
     def test_promotion_exact_bytes_and_source(self):
-        self.run_promotion()
+        review = self.run_promotion()
+        self.assertTrue(self.api.releases["2"]["draft"])
+        self.assertNotIn(("/releases/2", "PATCH"), self.api.mutations)
+        with tempfile.TemporaryDirectory() as publish_dir:
+            old = Path.cwd()
+            os.chdir(publish_dir)
+            try:
+                publish_existing(self.api, "2", CANDIDATE, TAG, STABLE, self.digest,
+                                 text_sha("Reviewed"), review_sha(review), PUB_ENV, "1")
+            finally:
+                os.chdir(old)
         self.assertEqual(self.api.tags[STABLE], CANDIDATE)
         self.assertEqual(dict(self.api.assets["1"].values()), dict(self.api.assets["2"].values()))
         self.assertTrue(self.api.releases["1"]["prerelease"])
@@ -93,7 +107,7 @@ class PromoteTest(unittest.TestCase):
         self.assertEqual(self.api.mutations[-1], ("/releases/2", "PATCH"))
 
     def test_unapproved_wrong_ref_event_repo_or_enable_latch_never_mutate(self):
-        for key, value in [("PUBLICATION_ENABLED", ""), ("GITHUB_REF", "refs/heads/feature"),
+        for key, value in [("DRAFT_ENABLED", ""), ("GITHUB_REF", "refs/heads/feature"),
                            ("GITHUB_EVENT_NAME", "pull_request"), ("GITHUB_REPOSITORY", "fork/badcoin")]:
             with self.subTest(key=key):
                 with self.assertRaises(ValueError):
