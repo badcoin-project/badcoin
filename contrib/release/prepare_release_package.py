@@ -1,157 +1,83 @@
 #!/usr/bin/env python3
-"""Build a deterministic, non-publishing Badcoin release staging package."""
-
+"""Build a deterministic, nonpublishing RC staging package from exact inputs."""
 import argparse
-import hashlib
+import gzip
+import io
 import json
-import re
 import shutil
 import sys
 import tarfile
+import zipfile
 from pathlib import Path
+from release_contract import (EXPECTED, RC, SCHEMA, exact_tree, matches, names,
+                              provenance_for, public_names, read_json, report_text,
+                              require, sha256, source_runs, verify_binary_checksums,
+                              verify_platform_assets)
 
 
-EXPECTED = {
-    "linux-x64-core": ("badcoind", "badcoin-cli", "badcoin-tx"),
-    "windows-x64-core": ("badcoind.exe", "badcoin-cli.exe", "badcoin-tx.exe"),
-    "windows-x64-qt": ("badcoind.exe", "badcoin-cli.exe", "badcoin-tx.exe", "badcoin-qt.exe"),
-    "macos-arm64-core": ("badcoind", "badcoin-cli", "badcoin-tx"),
-    "macos-arm64-qt": ("badcoind", "badcoin-cli", "badcoin-tx", "badcoin-qt"),
-}
-ARCHIVES = {
-    "macos-arm64-core": "badcoin-macos-arm64-core.tar.gz",
-    "macos-arm64-qt": "badcoin-macos-arm64-qt.tar.gz",
-}
+def pack(source, archive, platform):
+    members = sorted((*EXPECTED[platform], "SHA256SUMS.txt"))
+    if platform.startswith("windows"):
+        with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as out:
+            for name in members:
+                info = zipfile.ZipInfo(name, (1980, 1, 1, 0, 0, 0))
+                info.create_system = 3
+                info.external_attr = 0o100644 << 16
+                info.compress_type = zipfile.ZIP_DEFLATED
+                out.writestr(info, (source / name).read_bytes())
+    else:
+        with archive.open("wb") as raw, gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0) as compressed:
+            with tarfile.open(fileobj=compressed, mode="w") as out:
+                for name in members:
+                    data = (source / name).read_bytes()
+                    info = tarfile.TarInfo(name)
+                    info.size = len(data)
+                    info.mode = 0o644 if name == "SHA256SUMS.txt" else 0o755
+                    out.addfile(info, io.BytesIO(data))
 
 
-def fail(message):
-    raise ValueError(message)
-
-
-def sha256(path):
-    digest = hashlib.sha256()
-    with path.open("rb") as source:
-        for block in iter(lambda: source.read(1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
-
-
-def checked_relative_path(value, label):
-    path = Path(value)
-    if path.is_absolute() or ".." in path.parts or len(path.parts) != 1:
-        fail("invalid %s path: %s" % (label, value))
-    return path
-
-
-def verify_checksum_file(directory, expected):
-    checksum_file = directory / "SHA256SUMS.txt"
-    if not checksum_file.is_file():
-        fail("missing checksum file in %s" % directory)
-    recorded = {}
-    for line in checksum_file.read_text(encoding="utf-8").splitlines():
-        match = re.fullmatch(r"([0-9a-fA-F]{64}) [ *](.+)", line)
-        if not match:
-            fail("invalid checksum line in %s: %s" % (checksum_file, line))
-        filename = checked_relative_path(match.group(2), "checksum")
-        if filename.name in recorded:
-            fail("duplicate checksum entry: %s" % filename)
-        recorded[filename.name] = match.group(1).lower()
-    if set(recorded) != set(expected):
-        fail("unexpected checksum inventory in %s" % directory)
-    for filename in expected:
-        artifact = directory / filename
-        if not artifact.is_file():
-            fail("missing expected executable: %s" % artifact)
-        if sha256(artifact) != recorded[filename]:
-            fail("checksum mismatch: %s" % artifact)
-
-
-def verify_provenance(directory, candidate_sha, platform):
-    provenance = directory / "provenance.json"
-    if not provenance.is_file():
-        provenance = directory / (platform + ".provenance.json")
-    if not provenance.is_file():
-        fail("missing provenance for %s" % platform)
-    try:
-        data = json.loads(provenance.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as error:
-        fail("invalid provenance for %s: %s" % (platform, error))
-    if data.get("commit") != candidate_sha or data.get("platform") != platform:
-        fail("candidate identity mismatch for %s" % platform)
-    return data
-
-
-def copy_tree(source, destination):
-    if destination.exists():
-        fail("duplicate staging destination: %s" % destination)
-    shutil.copytree(source, destination)
-
-
-def prepare(input_dir, output_dir, candidate_sha, release_tag):
-    if not re.fullmatch(r"[0-9a-f]{40}", candidate_sha):
-        fail("candidate SHA must be a lowercase 40-character commit SHA")
-    if not re.fullmatch(r"v[0-9]+(?:\.[0-9]+){3}-rc[0-9]+", release_tag):
-        fail("release tag must be an immutable vX.Y.Z.W-rcN designation")
-    if output_dir.exists():
-        fail("output directory already exists: %s" % output_dir)
+def prepare(input_dir, output_dir, candidate_sha, release_tag, runs):
+    require(matches(RC, release_tag), "invalid release tag")
+    source_runs(runs, candidate_sha)
+    exact_tree(input_dir, dirs=EXPECTED)
+    require(not output_dir.exists(), "output directory already exists")
     output_dir.mkdir(parents=True)
     package_dir = output_dir / "packages"
     package_dir.mkdir()
-    artifacts = []
-    provenance = {}
-    for platform, expected in EXPECTED.items():
+    entries = []
+    for platform, binaries in EXPECTED.items():
         source = input_dir / platform
-        if not source.is_dir():
-            fail("missing platform artifact directory: %s" % platform)
-        provenance[platform] = verify_provenance(source, candidate_sha, platform)
-        if platform in ARCHIVES:
-            archive = source / ARCHIVES[platform]
-            outer_checksum = source / (ARCHIVES[platform] + ".SHA256SUMS.txt")
-            if not archive.is_file() or not outer_checksum.is_file():
-                fail("missing macOS archive or outer checksum for %s" % platform)
-            line = outer_checksum.read_text(encoding="utf-8").strip()
-            if not re.fullmatch(r"[0-9a-fA-F]{64} [ *]" + re.escape(archive.name), line):
-                fail("invalid outer checksum for %s" % platform)
-            if sha256(archive) != line.split()[0].lower():
-                fail("outer checksum mismatch for %s" % platform)
-            extracted = output_dir / (platform + "-verify")
-            with tarfile.open(str(archive), "r:gz") as tar:
-                members = tar.getmembers()
-                if any(member.name.startswith("/") or ".." in Path(member.name).parts or member.issym() or member.islnk() for member in members):
-                    fail("unsafe archive member in %s" % platform)
-                tar.extractall(str(extracted))
-            verify_checksum_file(extracted, expected)
-            shutil.rmtree(extracted)
+        archive, checksum, provenance = names(platform)
+        if platform.startswith("macos"):
+            source_provenance = platform + ".provenance.json"
+            # Actual artifact layout emitted by macos-artifacts.yml (including PR #34).
+            exact_tree(source, files=(archive, checksum, source_provenance))
+            shutil.copyfile(source / archive, package_dir / archive)
+            shutil.copyfile(source / checksum, package_dir / checksum)
         else:
-            verify_checksum_file(source, expected)
-        destination = package_dir / platform
-        copy_tree(source, destination)
-        for path in sorted(destination.rglob("*")):
-            if path.is_file():
-                artifacts.append({"platform": platform, "filename": str(path.relative_to(package_dir)), "sha256": sha256(path)})
+            source_provenance = "provenance.json"
+            exact_tree(source, files=(*binaries, "SHA256SUMS.txt", source_provenance))
+            verify_binary_checksums(source, binaries)
+            pack(source, package_dir / archive, platform)
+            (package_dir / checksum).write_text("%s  %s\n" % (sha256(package_dir / archive), archive), encoding="utf-8")
+        require(read_json(source / source_provenance) == provenance_for(platform, candidate_sha, runs),
+                "candidate identity mismatch or invalid provenance: " + platform)
+        shutil.copyfile(source / source_provenance, package_dir / provenance)
+        verify_platform_assets(package_dir, platform, candidate_sha, runs)
+        for filename in names(platform):
+            path = package_dir / filename
+            entries.append({"platform": platform, "filename": filename, "sha256": sha256(path),
+                            "size": path.stat().st_size})
+    exact_tree(package_dir, files=public_names())
     manifest = {
-        "schema": "badcoin.release.staging.v1",
-        "candidate_commit": candidate_sha,
-        "release_tag": release_tag,
-        "unsigned": True,
-        "signing_status": "not-configured",
-        "artifacts": artifacts,
-        "provenance": provenance,
+        "schema": SCHEMA, "candidate_commit": candidate_sha, "release_tag": release_tag,
+        "unsigned": True, "signing_status": "not-configured", "source_runs": runs,
+        "artifacts": entries,
     }
-    encoded = json.dumps(manifest, sort_keys=True, indent=2) + "\n"
-    (output_dir / "release-manifest.json").write_text(encoded, encoding="utf-8")
-    manifest_sha = sha256(output_dir / "release-manifest.json")
-    report = "\n".join([
-        "Badcoin release staging validation report",
-        "candidate_commit: %s" % candidate_sha,
-        "release_tag: %s" % release_tag,
-        "manifest_sha256: %s" % manifest_sha,
-        "signing: unsigned; no signing infrastructure was used",
-        "validation: PASS (checksums, executable inventory, and candidate provenance verified)",
-        "publication: not performed",
-        "",
-    ])
-    (output_dir / "VALIDATION-REPORT.txt").write_text(report, encoding="utf-8")
+    manifest_path = output_dir / "release-manifest.json"
+    manifest_path.write_text(json.dumps(manifest, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+    manifest_sha = sha256(manifest_path)
+    (output_dir / "VALIDATION-REPORT.txt").write_text(report_text(manifest, manifest_sha), encoding="utf-8")
     return manifest_sha
 
 
@@ -161,13 +87,14 @@ def main():
     parser.add_argument("--output-dir", required=True, type=Path)
     parser.add_argument("--candidate-sha", required=True)
     parser.add_argument("--release-tag", required=True)
+    parser.add_argument("--source-runs", required=True, help="JSON records independently obtained from Actions API")
     args = parser.parse_args()
     try:
-        manifest_sha = prepare(args.input_dir, args.output_dir, args.candidate_sha, args.release_tag)
-    except (OSError, ValueError, tarfile.TarError) as error:
-        print("release staging validation failed: %s" % error, file=sys.stderr)
+        result = prepare(args.input_dir, args.output_dir, args.candidate_sha, args.release_tag, json.loads(args.source_runs))
+    except (OSError, ValueError, tarfile.TarError, zipfile.BadZipFile) as error:
+        print("release staging validation failed:", error, file=sys.stderr)
         return 1
-    print("release staging validation passed: %s" % manifest_sha)
+    print("release staging validation passed:", result)
     return 0
 
 

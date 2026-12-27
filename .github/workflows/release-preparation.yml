@@ -35,72 +35,31 @@ concurrency:
 jobs:
   stage:
     name: Verify and stage release candidate
+    if: ${{ github.repository == 'badcoin-project/badcoin' && (github.ref == 'refs/heads/development' || github.ref == 'refs/heads/main') }}
     runs-on: ubuntu-22.04
+    env:
+      CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+      RELEASE_TAG: ${{ inputs.release_tag }}
+      LINUX_RUN_ID: ${{ inputs.linux_run_id }}
+      WINDOWS_RUN_ID: ${{ inputs.windows_run_id }}
+      MACOS_RUN_ID: ${{ inputs.macos_run_id }}
     steps:
-      - name: Validate candidate and source workflow runs
-        uses: actions/github-script@v7
-        env:
-          CANDIDATE_SHA: ${{ inputs.candidate_sha }}
-          RELEASE_TAG: ${{ inputs.release_tag }}
-          LINUX_RUN_ID: ${{ inputs.linux_run_id }}
-          WINDOWS_RUN_ID: ${{ inputs.windows_run_id }}
-          MACOS_RUN_ID: ${{ inputs.macos_run_id }}
-        with:
-          script: |
-            const candidate = process.env.CANDIDATE_SHA;
-            const tag = process.env.RELEASE_TAG;
-            if (!/^[0-9a-f]{40}$/.test(candidate)) {
-              throw new Error('candidate_sha must be a lowercase 40-character SHA');
-            }
-            if (!/^v[0-9]+(?:\.[0-9]+){3}-rc[0-9]+$/.test(tag)) {
-              throw new Error('release_tag must be a new vX.Y.Z.W-rcN designation');
-            }
-            const sources = [
-              [process.env.LINUX_RUN_ID, 'linux-artifacts.yml'],
-              [process.env.WINDOWS_RUN_ID, 'windows-artifacts.yml'],
-              [process.env.MACOS_RUN_ID, 'macos-artifacts.yml'],
-            ];
-            const trustedBranches = new Set(['development', 'main']);
-            const trustedEvents = new Set(['push', 'workflow_dispatch']);
-            const seen = new Set();
-            for (const [runId, expectedPath] of sources) {
-              if (!/^\d+$/.test(runId) || seen.has(runId)) {
-                throw new Error('source workflow run IDs must be distinct positive integers');
-              }
-              seen.add(runId);
-              const { data: run } = await github.rest.actions.getWorkflowRun({
-                owner: context.repo.owner, repo: context.repo.repo, run_id: Number(runId),
-              });
-              if (run.conclusion !== 'success' || run.head_sha !== candidate || run.path !== `.github/workflows/${expectedPath}` || !trustedBranches.has(run.head_branch) || !trustedEvents.has(run.event)) {
-                throw new Error(`run ${runId} is not a successful ${expectedPath} run for ${candidate}`);
-              }
-            }
-            for (const reference of [`tags/${tag}`, `heads/${tag}`]) {
-              try {
-                await github.rest.git.getRef({ owner: context.repo.owner, repo: context.repo.repo, ref: reference });
-                throw new Error(`candidate tag or branch already exists: ${tag}`);
-              } catch (error) {
-                if (error.status !== 404) throw error;
-              }
-            }
-            try {
-              await github.rest.repos.getReleaseByTag({ owner: context.repo.owner, repo: context.repo.repo, tag });
-              throw new Error(`release already exists for ${tag}`);
-            } catch (error) {
-              if (error.status !== 404) throw error;
-            }
-
-      - name: Checkout exact candidate
+      - name: Checkout trusted workflow revision (not candidate code)
         uses: actions/checkout@v5
         with:
-          ref: ${{ inputs.candidate_sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
 
-      - name: Confirm checked-out candidate
-        run: |
-          test "$(git rev-parse HEAD)" = "${{ inputs.candidate_sha }}"
+      - name: Validate exact successful source runs, jobs and artifact identities
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python3 contrib/release/release_remote.py sources
+          --candidate "$CANDIDATE_SHA" --tag "$RELEASE_TAG"
+          --linux "$LINUX_RUN_ID" --windows "$WINDOWS_RUN_ID" --macos "$MACOS_RUN_ID"
+          > source-runs.json
 
-      - name: Download Linux artifact
+      - name: Download linux-x64-core
         uses: actions/download-artifact@v4
         with:
           name: badcoin-linux-x64-core
@@ -108,47 +67,62 @@ jobs:
           run-id: ${{ inputs.linux_run_id }}
           github-token: ${{ github.token }}
 
-      - name: Download Windows artifacts
+      - name: Download windows-x64-core
         uses: actions/download-artifact@v4
         with:
-          pattern: badcoin-windows-x64-*
-          path: input
-          merge-multiple: false
+          name: badcoin-windows-x64-core
+          path: input/windows-x64-core
           run-id: ${{ inputs.windows_run_id }}
           github-token: ${{ github.token }}
 
-      - name: Normalize Windows artifact directories
-        run: |
-          mv input/badcoin-windows-x64-core input/windows-x64-core
-          mv input/badcoin-windows-x64-qt input/windows-x64-qt
-
-      - name: Download macOS artifacts
+      - name: Download windows-x64-qt
         uses: actions/download-artifact@v4
         with:
-          pattern: badcoin-macos-arm64-*
-          path: input
-          merge-multiple: false
+          name: badcoin-windows-x64-qt
+          path: input/windows-x64-qt
+          run-id: ${{ inputs.windows_run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Download macos-arm64-core
+        uses: actions/download-artifact@v4
+        with:
+          name: badcoin-macos-arm64-core
+          path: input/macos-arm64-core
           run-id: ${{ inputs.macos_run_id }}
           github-token: ${{ github.token }}
 
-      - name: Normalize macOS artifact directories
-        run: |
-          mv input/badcoin-macos-arm64-core input/macos-arm64-core
-          mv input/badcoin-macos-arm64-qt input/macos-arm64-qt
+      - name: Download macos-arm64-qt
+        uses: actions/download-artifact@v4
+        with:
+          name: badcoin-macos-arm64-qt
+          path: input/macos-arm64-qt
+          run-id: ${{ inputs.macos_run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Revalidate run attempts and artifact identities after download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python3 contrib/release/release_remote.py sources
+          --candidate "$CANDIDATE_SHA" --tag "$RELEASE_TAG"
+          --linux "$LINUX_RUN_ID" --windows "$WINDOWS_RUN_ID" --macos "$MACOS_RUN_ID"
+          > source-runs-after.json
+
+      - name: Reject changed source selection
+        run: cmp source-runs.json source-runs-after.json
 
       - name: Verify and build release-ready staging package
-        run: |
-          python3 contrib/release/prepare_release_package.py \
-            --input-dir input \
-            --output-dir release-ready \
-            --candidate-sha "${{ inputs.candidate_sha }}" \
-            --release-tag "${{ inputs.release_tag }}"
+        run: >-
+          python3 contrib/release/prepare_release_package.py
+          --input-dir input --output-dir release-ready
+          --candidate-sha "$CANDIDATE_SHA" --release-tag "$RELEASE_TAG"
+          --source-runs "$(cat source-runs.json)"
 
       - name: Independently verify staging manifest
-        run: |
-          python3 contrib/release/verify_release_manifest.py \
-            --staging-dir release-ready \
-            --expected-tag "${{ inputs.release_tag }}"
+        run: >-
+          python3 contrib/release/verify_release_manifest.py
+          --staging-dir release-ready --expected-tag "$RELEASE_TAG"
+          --expected-candidate "$CANDIDATE_SHA"
 
       - name: Upload release-ready staging package
         uses: actions/upload-artifact@v7

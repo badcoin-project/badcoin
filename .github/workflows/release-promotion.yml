@@ -1,0 +1,73 @@
+name: Stable release promotion
+
+"on":
+  workflow_dispatch:
+    inputs:
+      rc_release_id:
+        description: Exact reviewed public prerelease ID
+        required: true
+        type: string
+      rc_tag:
+        description: Accepted immutable RC tag
+        required: true
+        type: string
+      stable_tag:
+        description: Stable version matching the RC without its suffix
+        required: true
+        type: string
+      candidate_sha:
+        description: Exact accepted RC source commit
+        required: true
+        type: string
+      manifest_sha256:
+        description: Reviewed RC release-manifest.json SHA-256
+        required: true
+        type: string
+      public_notes:
+        description: Reviewed stable release notes
+        required: true
+        type: string
+      notes_sha256:
+        description: SHA-256 of the exact UTF-8 public_notes input
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: badcoin-release-write
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    name: Promote exact accepted RC without rebuilding
+    if: ${{ github.repository == 'badcoin-project/badcoin' && (github.ref == 'refs/heads/development' || github.ref == 'refs/heads/main') }}
+    runs-on: ubuntu-22.04
+    environment: release-publication
+    permissions:
+      contents: write
+      actions: read
+    env:
+      RC_RELEASE_ID: ${{ inputs.rc_release_id }}
+      RC_TAG: ${{ inputs.rc_tag }}
+      STABLE_TAG: ${{ inputs.stable_tag }}
+      CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+      MANIFEST_SHA: ${{ inputs.manifest_sha256 }}
+      NOTES_SHA: ${{ inputs.notes_sha256 }}
+      PUBLIC_NOTES: ${{ inputs.public_notes }}
+    steps:
+      - name: Checkout trusted promotion verifier
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Verify public RC and copy exact assets to stable release
+        env:
+          PUBLICATION_ENABLED: ${{ vars.BADCOIN_RELEASE_PUBLICATION_ENABLED }}
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python3 contrib/release/release_remote.py promote
+          --rc-release-id "$RC_RELEASE_ID" --tag "$RC_TAG" --stable-tag "$STABLE_TAG"
+          --candidate "$CANDIDATE_SHA" --manifest-sha "$MANIFEST_SHA" --notes-sha "$NOTES_SHA"
