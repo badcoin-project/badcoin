@@ -15,7 +15,7 @@ from urllib.parse import parse_qs, urlsplit
 from test_prepare_release_package import CANDIDATE, TAG, RUNS, create_input
 from test_release_remote import FakeGitHub, ENV, PUB_ENV, STABLE
 from prepare_release_package import prepare
-from release_contract import FAMILIES, REPO, public_names
+from release_contract import FAMILIES, WORKFLOWS, REPO, public_names
 from release_remote import (GitHub, EXPECTED_JOBS, resolve_sources, revalidate_sources,
                             create_rc_draft, create_draft, publish_existing, promote,
                             review_sha, text_sha, write_review)
@@ -34,7 +34,7 @@ class MockSourceAPI(GitHub):
         for family, record in RUNS.items():
             rid = int(record["run_id"])
             row = {"id": rid, "head_sha": CANDIDATE, "head_branch": "development", "event": "workflow_dispatch",
-                   "path": ".github/workflows/" + family + "-artifacts.yml",
+                   "path": ".github/workflows/" + WORKFLOWS[family],
                    "repository": {"full_name": REPO}, "head_repository": {"full_name": REPO},
                    "run_attempt": 2, "status": "completed", "conclusion": "success"}
             self.runs[rid] = row
@@ -95,7 +95,7 @@ class ResolveTest(unittest.TestCase):
             self.resolve()
         self.assertFalse(self.api.mutations)
 
-    def test_unique_three_runs_and_five_artifacts(self):
+    def test_unique_four_runs_and_five_artifacts(self):
         self.assertEqual(self.resolve(), RUNS)
         self.assertEqual(revalidate_sources(self.api, CANDIDATE, TAG, RUNS), RUNS)
         self.assertFalse(self.api.mutations)

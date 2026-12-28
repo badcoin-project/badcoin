@@ -16,7 +16,9 @@ EXPECTED = {
     "macos-arm64-core": ("badcoind", "badcoin-cli", "badcoin-tx"),
     "macos-arm64-qt": ("badcoind", "badcoin-cli", "badcoin-tx", "badcoin-qt"),
 }
-FAMILIES = ("linux", "windows", "macos")
+FAMILIES = ("linux", "windows", "macos", "arm64")
+WORKFLOWS = {"linux": "linux-artifacts.yml", "windows": "windows-artifacts.yml",
+             "macos": "macos-artifacts.yml", "arm64": "arm64-ci.yml"}
 RC = r"v[0-9]+(?:\.[0-9]+){3}-rc[1-9][0-9]*"
 SHA = r"[0-9a-f]{40}"
 DIGEST = r"[0-9a-f]{64}"
@@ -107,7 +109,7 @@ def source_runs(data, candidate):
         require(matches(POSITIVE, run["run_id"]) and matches(POSITIVE, run["run_attempt"]), "invalid run identity")
         require(run["run_id"] not in ids, "duplicate source run")
         ids.add(run["run_id"])
-        require(run["head_sha"] == candidate and run["repository"] == REPO and run["workflow"] == family + "-artifacts.yml"
+        require(run["head_sha"] == candidate and run["repository"] == REPO and run["workflow"] == WORKFLOWS[family]
                 and run["head_branch"] in ("development", "main") and run["event"] in ("push", "workflow_dispatch"),
                 "invalid source run provenance: " + family)
         artifacts = run["artifacts"]

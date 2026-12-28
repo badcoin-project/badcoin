@@ -12,15 +12,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "contrib/release"))
 from prepare_release_package import prepare
-from release_contract import EXPECTED, names, public_names, provenance_for, sha256
+from release_contract import EXPECTED, FAMILIES, WORKFLOWS, names, public_names, provenance_for, sha256
 from verify_release_manifest import verify, verify_public
 
 CANDIDATE = "a" * 40
 TAG = "v1.0.0.0-rc99"
 RUNS = {family: {"run_id": str(i), "run_attempt": "2", "head_sha": CANDIDATE,
                 "head_branch": "development", "event": "workflow_dispatch",
-                "workflow": family + "-artifacts.yml", "repository": "badcoin-project/badcoin"}
-        for i, family in enumerate(("linux", "windows", "macos"), 101)}
+                "workflow": WORKFLOWS[family], "repository": "badcoin-project/badcoin"}
+        for i, family in enumerate(FAMILIES, 101)}
+RUNS["arm64"]["artifacts"] = {}
 for i, platform in enumerate(EXPECTED, 200):
     RUNS[platform.split("-")[0]].setdefault("artifacts", {})[platform] = {
         "id": str(i), "digest": "sha256:" + "c"*64, "size": 100}

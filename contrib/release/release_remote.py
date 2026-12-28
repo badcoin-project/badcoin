@@ -11,7 +11,7 @@ from urllib.error import HTTPError
 from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from release_contract import (DIGEST, EXPECTED, FAMILIES, POSITIVE, RC, REPO, SHA,
+from release_contract import (DIGEST, EXPECTED, FAMILIES, WORKFLOWS, POSITIVE, RC, REPO, SHA,
                               exact_tree, matches, public_names, read_json, require, sha256, source_runs)
 from verify_release_manifest import verify, verify_public
 
@@ -22,6 +22,7 @@ EXPECTED_JOBS = {
     "linux": {"Linux x64 core", "Linux x64 core smoke test"},
     "windows": {"Windows x64 core", "Windows x64 qt", "Windows x64 core smoke test", "Windows x64 Qt smoke test"},
     "macos": {"macOS arm64 core and Qt", "macOS arm64 smoke test"},
+    "arm64": {"Linux ARM64 core", "Linux ARM64 core smoke test"},
 }
 
 
@@ -140,7 +141,7 @@ def source_run(api, run_id, family, candidate):
     run = api.json(path)
     require(str(run.get("id")) == run_id and run.get("status") == "completed" and run.get("conclusion") == "success"
             and run.get("head_sha") == candidate and run.get("head_branch") in ("development", "main")
-            and run.get("event") in ("push", "workflow_dispatch") and run.get("path") == ".github/workflows/" + family + "-artifacts.yml"
+            and run.get("event") in ("push", "workflow_dispatch") and run.get("path") == ".github/workflows/" + WORKFLOWS[family]
             and run.get("repository", {}).get("full_name") == REPO
             and (run.get("head_repository") or {}).get("full_name") == REPO
             and type(run.get("run_attempt")) is int and run["run_attempt"] > 0, "untrusted source run: " + run_id)
@@ -165,7 +166,7 @@ def source_run(api, run_id, family, candidate):
     require(api.json(path) == run, "source run changed during qualification: " + run_id)
     return {"run_id": run_id, "run_attempt": str(run["run_attempt"]), "head_sha": candidate,
             "head_branch": run["head_branch"], "event": run["event"],
-            "workflow": family + "-artifacts.yml", "repository": REPO, "artifacts": records}
+            "workflow": WORKFLOWS[family], "repository": REPO, "artifacts": records}
 
 
 def ensure_unused(api, tag):
@@ -177,7 +178,7 @@ def ensure_unused(api, tag):
 
 def validate_sources(api, candidate, tag, ids):
     require(matches(SHA, candidate) and matches(RC, tag), "invalid candidate or release tag")
-    require(len(ids) == 3 and len(set(ids)) == 3, "source run IDs must be distinct")
+    require(len(ids) == 4 and len(set(ids)) == 4, "source run IDs must be distinct")
     runs = {family: source_run(api, run_id, family, candidate) for family, run_id in zip(FAMILIES, ids)}
     ensure_unused(api, tag)
     return runs
@@ -194,7 +195,7 @@ def source_inventory(api, candidate):
     require(matches(SHA, candidate), "invalid candidate")
     inventory = {}
     for family in FAMILIES:
-        path = "/actions/workflows/" + family + "-artifacts.yml/runs?" + urlencode({"head_sha": candidate})
+        path = "/actions/workflows/" + WORKFLOWS[family] + "/runs?" + urlencode({"head_sha": candidate})
         listed = api.pages(path, "workflow_runs")
         seen, rows = set(), []
         for run in listed:
@@ -204,7 +205,7 @@ def source_inventory(api, candidate):
             seen.add(ident)
             trusted = (run.get("head_branch") in ("development", "main")
                     and run.get("event") in ("push", "workflow_dispatch")
-                    and run.get("path") == ".github/workflows/" + family + "-artifacts.yml"
+                    and run.get("path") == ".github/workflows/" + WORKFLOWS[family]
                     and (run.get("repository") or {}).get("full_name") == REPO
                     and (run.get("head_repository") or {}).get("full_name") == REPO)
             rows.append({**run_diagnostic(run), "trusted": trusted})
@@ -228,7 +229,7 @@ def unique_source_runs(api, candidate):
 def exception_snapshot(api, candidate, tag, ids):
     """Read-only evidence for L2's explicit exceptional selection; never a fallback."""
     inventory = source_inventory(api, candidate)
-    require(len(ids) == 3 and len(set(ids)) == 3, "three distinct run IDs required")
+    require(len(ids) == 4 and len(set(ids)) == 4, "four distinct run IDs required")
     ambiguous = False
     for family, rid in zip(FAMILIES, ids):
         trusted = [row for row in inventory[family] if row["trusted"]]

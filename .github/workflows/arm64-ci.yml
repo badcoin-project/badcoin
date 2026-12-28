@@ -1,0 +1,271 @@
+name: Linux ARM64 CI
+
+"on":
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches:
+      - development
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: arm64-ci-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  classify:
+    name: Classify binary CI changes
+    runs-on: ubuntu-22.04
+    outputs:
+      docs_only: ${{ steps.classify.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Decide whether full binary CI is required
+        id: classify
+        env:
+          CLASSIFIER_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          python3 - <<'PYCODE'
+          import os, re, subprocess, sys, tempfile
+          from pathlib import Path
+          skip = False
+          try:
+              base = os.environ.get("CLASSIFIER_BASE", "")
+              if os.environ["GITHUB_EVENT_NAME"] in ("push", "pull_request") and re.fullmatch(r"[0-9a-f]{40}", base):
+                  # Execute the classifier from the trusted pre-change tree.
+                  # First introduction, unavailable base, manual dispatch or failed detection => full.
+                  code = subprocess.check_output(["git", "show", base + ":contrib/release/classify_ci.py"], timeout=120)
+                  with tempfile.TemporaryDirectory() as tmp:
+                      script, output = Path(tmp) / "classifier.py", Path(tmp) / "output"
+                      script.write_bytes(code)
+                      env = dict(os.environ, GITHUB_OUTPUT=str(output))
+                      subprocess.check_call([sys.executable, str(script)], env=env, timeout=180)
+                      skip = output.read_text(encoding="utf-8") == "docs_only=true\n"
+          except (OSError, ValueError, subprocess.SubprocessError) as error:
+              print("Trusted classifier unavailable/failed; requiring full build:", type(error).__name__)
+          print("Documentation-only skip" if skip else "Full binary CI required")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write("docs_only=%s\n" % str(skip).lower())
+          PYCODE
+
+  arm64-build:
+    needs: classify
+    if: ${{ always() && !cancelled() && !(needs.classify.result == 'success' && needs.classify.outputs.docs_only == 'true') }}
+    name: Linux ARM64 core
+    runs-on: ubuntu-24.04-arm
+
+    env:
+      HOST: aarch64-unknown-linux-gnu
+      MAKEJOBS: "-j2"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Configure Python 3.11 for inherited functional tests
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+          architecture: arm64
+
+      - name: Verify Python 3.11 and asyncore support
+        run: |
+          python3 -c 'import sys; assert sys.version_info[:2] == (3, 11)'
+          python3 -W ignore::DeprecationWarning -c 'import asyncore'
+
+      - name: Verify native aarch64 runner
+        run: |
+          test "$(uname -m)" = aarch64
+          case "$(gcc -dumpmachine)" in aarch64*) ;; *) exit 1 ;; esac
+          printf 'RUNNER_ARCH=%s\n' "$(uname -m)"
+
+      - name: Install build dependencies
+        run: |
+          set -eux
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential \
+            libtool \
+            autotools-dev \
+            automake \
+            pkg-config \
+            bsdmainutils \
+            curl \
+            ca-certificates \
+            git \
+            python3 \
+            cmake
+
+      - name: Build depends
+        run: |
+          set -eux
+          make -C depends HOST="${HOST}" ${MAKEJOBS} NO_QT=1
+
+      - name: Configure
+        run: |
+          set -eux
+          ./autogen.sh
+          CONFIG_SITE="$PWD/depends/${HOST}/share/config.site" ./configure \
+            --prefix=/ \
+            --disable-ccache \
+            --disable-maintainer-mode \
+            --disable-dependency-tracking \
+            --disable-bench \
+            --without-gui || {
+              status=$?
+              echo "::group::config.log tail"
+              if [ -f config.log ]; then
+                tail -n 300 config.log
+              else
+                echo "config.log not found"
+              fi
+              echo "::endgroup::"
+              exit "$status"
+            }
+
+      - name: Upload Linux configure logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: badcoin-arm64-ci-config-logs
+          path: |
+            config.log
+            config.status
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Verify generic ARM64 Scrypt flags
+        run: |
+          grep -Ex 'TEST_SSE2_FLAGS = *' src/Makefile
+          test "$(uname -m)" = aarch64
+          git diff --exit-code HEAD --
+
+      - name: Build
+        run: |
+          set -eux
+          make ${MAKEJOBS}
+
+      - name: Run unit tests
+        run: |
+          set -eux
+          make check
+
+      - name: Upload Linux unit-test failure logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: arm64-ci-unit-test-failure-logs
+          path: |
+            src/test-suite.log
+            src/test/test_badcoin.log
+          if-no-files-found: warn
+
+      - name: Run explicit generic Scrypt vectors
+        run: |
+          src/test/test_badcoin --run_test=scrypt_tests
+
+      - name: Run focused functional tests
+        run: |
+          set -eux
+          test/functional/test_runner.py feature_datacarrier.py p2p_message_size.py
+
+      - name: Stage Linux artifacts
+        run: |
+          set -eux
+          mkdir -p artifacts/linux-arm64-ci
+
+          cp -v src/badcoind artifacts/linux-arm64-ci/
+          cp -v src/badcoin-cli artifacts/linux-arm64-ci/
+          cp -v src/badcoin-tx artifacts/linux-arm64-ci/
+
+          cd artifacts/linux-arm64-ci
+          sha256sum badcoind badcoin-cli badcoin-tx > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: badcoin-ci-linux-arm64-binaries
+          path: artifacts/linux-arm64-ci/
+          if-no-files-found: error
+          retention-days: 14
+
+  arm64-smoke:
+    name: Linux ARM64 core smoke test
+    needs: arm64-build
+    runs-on: ubuntu-24.04-arm
+
+    steps:
+      - name: Download Linux core artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: badcoin-ci-linux-arm64-binaries
+          path: artifact
+
+      - name: Verify Linux core artifact
+        working-directory: artifact
+        run: |
+          sha256sum -c SHA256SUMS.txt
+          chmod +x badcoind badcoin-cli badcoin-tx
+          test -x badcoind
+          test -x badcoin-cli
+          test -x badcoin-tx
+
+      - name: Verify genuine AArch64 ELF executables
+        working-directory: artifact
+        run: |
+          test "$(uname -m)" = aarch64
+          for name in badcoind badcoin-cli badcoin-tx; do
+            readelf -h "$name" | grep -E 'Machine: *AArch64'
+          done
+
+      - name: Smoke-test Linux core binaries
+        working-directory: artifact
+        run: |
+          ./badcoind --version
+          ./badcoin-cli --version
+          ./badcoin-tx --help
+
+      - name: Smoke-test Linux daemon and RPC
+        working-directory: artifact
+        run: |
+          TESTDIR="$RUNNER_TEMP/badcoin-arm64-ci-core-smoke"
+          mkdir -p "$TESTDIR"
+
+          ./badcoind \
+            -datadir="$TESTDIR" \
+            -server=1 \
+            -listen=0 \
+            -dnsseed=0 \
+            -connect=0 \
+            -rpcuser=badcoin-ci \
+            -rpcpassword=badcoin-ci-test \
+            >"$TESTDIR/badcoind.log" 2>&1 &
+          DAEMON_PID=$!
+
+          sleep 5
+          ./badcoin-cli -datadir="$TESTDIR" -rpcuser=badcoin-ci -rpcpassword=badcoin-ci-test getblockchaininfo
+          ./badcoin-cli -datadir="$TESTDIR" -rpcuser=badcoin-ci -rpcpassword=badcoin-ci-test stop
+
+          sleep 3
+          if kill -0 "$DAEMON_PID" 2>/dev/null; then
+            kill "$DAEMON_PID"
+          fi
+
+      - name: Upload Linux smoke logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: badcoin-arm64-ci-smoke-logs
+          path: |
+            \${{ runner.temp }}/badcoin-arm64-ci-core-smoke/badcoind.log
+          if-no-files-found: warn
+          retention-days: 14
