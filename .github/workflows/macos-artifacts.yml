@@ -12,13 +12,53 @@ permissions:
   contents: read
 
 concurrency:
-  group: macos-artifacts-${{ github.ref }}
-  cancel-in-progress: true
+  group: macos-artifacts-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  classify:
+    name: Classify binary CI changes
+    runs-on: ubuntu-22.04
+    outputs:
+      docs_only: ${{ steps.classify.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Decide whether full binary CI is required
+        id: classify
+        env:
+          CLASSIFIER_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          python3 - <<'PYCODE'
+          import os, re, subprocess, sys, tempfile
+          from pathlib import Path
+          skip = False
+          try:
+              base = os.environ.get("CLASSIFIER_BASE", "")
+              if os.environ["GITHUB_EVENT_NAME"] in ("push", "pull_request") and re.fullmatch(r"[0-9a-f]{40}", base):
+                  # Execute the classifier from the trusted pre-change tree.
+                  # First introduction, unavailable base, manual dispatch or failed detection => full.
+                  code = subprocess.check_output(["git", "show", base + ":contrib/release/classify_ci.py"], timeout=120)
+                  with tempfile.TemporaryDirectory() as tmp:
+                      script, output = Path(tmp) / "classifier.py", Path(tmp) / "output"
+                      script.write_bytes(code)
+                      env = dict(os.environ, GITHUB_OUTPUT=str(output))
+                      subprocess.check_call([sys.executable, str(script)], env=env, timeout=180)
+                      skip = output.read_text(encoding="utf-8") == "docs_only=true\n"
+          except (OSError, ValueError, subprocess.SubprocessError) as error:
+              print("Trusted classifier unavailable/failed; requiring full build:", type(error).__name__)
+          print("Documentation-only skip" if skip else "Full binary CI required")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write("docs_only=%s\n" % str(skip).lower())
+          PYCODE
+
   macos-build:
+    needs: classify
+    if: ${{ always() && !cancelled() && !(needs.classify.result == 'success' && needs.classify.outputs.docs_only == 'true') }}
     name: macOS arm64 core and Qt
-    runs-on: macos-14
+    runs-on: macos-15
 
     env:
       MAKEJOBS: "-j2"
@@ -58,12 +98,6 @@ jobs:
 
       - name: Configure
         run: |
-          # The unit-test target hardcodes x86 SSE2 flags; use its generic scrypt path on arm64.
-          sed -i '' 's/ -DUSE_SSE2 -msse2//g' src/Makefile.test.include
-          if grep -En -- '-DUSE_SSE2|-msse2' src/Makefile.test.include; then
-            echo "x86 SSE2 test flags remain on the arm64 build"
-            exit 1
-          fi
           ./autogen.sh
           HOST="$(./depends/config.guess)"
           if ! CXXFLAGS="-D_LIBCPP_ENABLE_CXX17_REMOVED_UNARY_BINARY_FUNCTION" \
@@ -78,6 +112,11 @@ jobs:
             grep -n -B 40 -A 100 -- '-lqminimal' config.log || tail -n 500 config.log
             exit 1
           fi
+
+      - name: Verify ARM64 test flags and source provenance
+        run: |
+          grep -Ex 'TEST_SSE2_FLAGS = *' src/Makefile
+          git diff --exit-code HEAD --
 
       - name: Verify secp256k1 test toolchain
         run: |
@@ -122,6 +161,13 @@ jobs:
         run: |
           test/functional/test_runner.py feature_datacarrier.py p2p_message_size.py
 
+      - name: Verify clean source and build provenance
+        run: |
+          git diff --exit-code HEAD --
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          grep -E '^#define BUILD_(DESC|SUFFIX) ' src/obj/build.h
+          test -z "$(grep -- '-dirty' src/obj/build.h)"
+
       - name: Stage macOS core artifact
         run: |
           mkdir -p artifacts/macos-arm64-core
@@ -134,7 +180,7 @@ jobs:
           cd ..
           tar -czf badcoin-macos-arm64-core.tar.gz -C macos-arm64-core .
           shasum -a 256 badcoin-macos-arm64-core.tar.gz > badcoin-macos-arm64-core.SHA256SUMS.txt
-          printf '{"commit":"%s","platform":"macos-arm64-core","workflow":"macos-artifacts.yml"}\n' "$GITHUB_SHA" > macos-arm64-core.provenance.json
+          printf '{"commit":"%s","platform":"macos-arm64-core","workflow":"macos-artifacts.yml","run_id":"%s","run_attempt":"%s","repository":"%s"}\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_REPOSITORY" > macos-arm64-core.provenance.json
 
       - name: Stage macOS Qt artifact
         run: |
@@ -149,7 +195,7 @@ jobs:
           cd ..
           tar -czf badcoin-macos-arm64-qt.tar.gz -C macos-arm64-qt .
           shasum -a 256 badcoin-macos-arm64-qt.tar.gz > badcoin-macos-arm64-qt.SHA256SUMS.txt
-          printf '{"commit":"%s","platform":"macos-arm64-qt","workflow":"macos-artifacts.yml"}\n' "$GITHUB_SHA" > macos-arm64-qt.provenance.json
+          printf '{"commit":"%s","platform":"macos-arm64-qt","workflow":"macos-artifacts.yml","run_id":"%s","run_attempt":"%s","repository":"%s"}\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_REPOSITORY" > macos-arm64-qt.provenance.json
 
       - name: Upload macOS core artifact
         uses: actions/upload-artifact@v7
@@ -176,7 +222,7 @@ jobs:
   macos-smoke:
     name: macOS arm64 smoke test
     needs: macos-build
-    runs-on: macos-14
+    runs-on: macos-15
 
     steps:
       - name: Download core artifact

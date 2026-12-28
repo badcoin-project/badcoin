@@ -27,6 +27,13 @@ fi
 
 AC_CANONICAL_HOST
 
+dnl Keep the existing x86 scrypt test flags off non-x86 targets.
+case "$host_cpu" in
+  i?86|x86_64) TEST_SSE2_FLAGS="-DUSE_SSE2 -msse2" ;;
+  *) TEST_SSE2_FLAGS="" ;;
+esac
+AC_SUBST([TEST_SSE2_FLAGS])
+
 AH_TOP([#ifndef BITCOIN_CONFIG_H])
 AH_TOP([#define BITCOIN_CONFIG_H])
 AH_BOTTOM([#endif //BITCOIN_CONFIG_H])
